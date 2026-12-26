@@ -1,0 +1,36 @@
+# Python / virtualenvs
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.coverage
+htmlcov/
+
+# Local config & secrets
+.env
+.env.local
+.env.*.local
+cookies*
+*resume*
+*.key
+id.key
+
+# Runtime data, caches, logs, DBs
+data/
+cache/
+logs/
+*.db
+*.db-wal
+*.db-shm
+eval/runs/
+models/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
