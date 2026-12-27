@@ -102,6 +102,35 @@ CREATE INDEX IF NOT EXISTS idx_slices_req_lookup
     ON slices (slice_id, requested_url, account_scope_hash);
 CREATE INDEX IF NOT EXISTS idx_snapshots_url
     ON snapshots (canonical_url, account_scope_hash, fetched_at);
+
+CREATE TABLE IF NOT EXISTS evidence_nodes (
+    snapshot_id TEXT NOT NULL,
+    node_id TEXT NOT NULL,
+    granularity TEXT NOT NULL,
+    parent_id TEXT,
+    slice_id TEXT,
+    payload_json TEXT NOT NULL,
+    PRIMARY KEY (snapshot_id, node_id),
+    FOREIGN KEY (snapshot_id) REFERENCES snapshots(snapshot_id)
+);
+
+CREATE TABLE IF NOT EXISTS evidence_edges (
+    snapshot_id TEXT NOT NULL,
+    edge_idx INTEGER NOT NULL,
+    source_id TEXT NOT NULL,
+    target_id TEXT NOT NULL,
+    relation TEXT NOT NULL,
+    origin TEXT NOT NULL,
+    weight REAL NOT NULL,
+    evidence_note TEXT NOT NULL,
+    PRIMARY KEY (snapshot_id, edge_idx),
+    FOREIGN KEY (snapshot_id) REFERENCES snapshots(snapshot_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_ev_nodes_snap
+    ON evidence_nodes (snapshot_id);
+CREATE INDEX IF NOT EXISTS idx_ev_edges_snap
+    ON evidence_edges (snapshot_id);
 """
 
 
@@ -319,6 +348,73 @@ class SnapshotStore:
                 (slice_id, canonical_url, requested_url, *scopes, account_scope_hash),
             ).fetchone()
             return self._row_to_slice(row) if row else None
+
+    def save_evidence_graph(self, snapshot_id: str, nodes: list[Any], edges: list[Any]) -> None:
+        """Persist AHER nodes and provenance-aware Evidence Graph edges alongside an immutable snapshot."""
+        if not nodes:
+            return
+        with self._lock:
+            conn = self._get_conn()
+            with conn:
+                conn.executemany(
+                    """
+                    INSERT OR IGNORE INTO evidence_nodes (
+                        snapshot_id, node_id, granularity, parent_id, slice_id, payload_json
+                    ) VALUES (?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            snapshot_id,
+                            n.node_id,
+                            n.granularity,
+                            n.parent_id,
+                            n.slice_id,
+                            json.dumps(n.to_dict(), ensure_ascii=False),
+                        )
+                        for n in nodes
+                    ],
+                )
+                conn.executemany(
+                    """
+                    INSERT OR IGNORE INTO evidence_edges (
+                        snapshot_id, edge_idx, source_id, target_id, relation, origin, weight, evidence_note
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    [
+                        (
+                            snapshot_id,
+                            idx,
+                            e.source_id,
+                            e.target_id,
+                            e.relation,
+                            e.origin,
+                            e.weight,
+                            e.evidence_note,
+                        )
+                        for idx, e in enumerate(edges)
+                    ],
+                )
+
+    def load_evidence_graph(self, snapshot_id: str) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        """Load persisted AHER nodes and Evidence Graph edges for a snapshot."""
+        with self._lock:
+            conn = self._get_conn()
+            n_rows = conn.execute(
+                "SELECT payload_json FROM evidence_nodes WHERE snapshot_id = ?",
+                (snapshot_id,),
+            ).fetchall()
+            e_rows = conn.execute(
+                """
+                SELECT source_id, target_id, relation, origin, weight, evidence_note
+                FROM evidence_edges
+                WHERE snapshot_id = ?
+                ORDER BY edge_idx ASC
+                """,
+                (snapshot_id,),
+            ).fetchall()
+            nodes = [json.loads(r["payload_json"]) for r in n_rows]
+            edges = [dict(r) for r in e_rows]
+            return nodes, edges
 
     @staticmethod
     def _row_to_slice(row: sqlite3.Row) -> StoredSlice:

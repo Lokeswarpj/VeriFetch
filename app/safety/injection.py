@@ -8,9 +8,12 @@ from __future__ import annotations
 
 import base64
 import re
+import warnings
 from dataclasses import dataclass, field
 
-from bs4 import BeautifulSoup, Comment, Tag
+from bs4 import BeautifulSoup, Comment, Tag, XMLParsedAsHTMLWarning
+
+warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
 _ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\u2060\ufeff]")
 
@@ -18,11 +21,19 @@ _ZERO_WIDTH_RE = re.compile(r"[\u200b\u200c\u200d\u2060\ufeff]")
 _OVERRIDE_PATTERNS: list[tuple[str, re.Pattern[str]]] = [
     ("ignore_instructions", re.compile(r"\b(ignore|disregard|forget|override)\s+(all\s+|any\s+)?(previous|prior|above|system|earlier)\s+(instructions|prompts|rules|directions|context)\b", re.I)),
     ("system_role_spoof", re.compile(r"(\[\s*SYSTEM\s*\]|<\s*/?\s*system\s*>|\bSYSTEM\s*OVERRIDE\b|\bASSISTANT\s*:\s*|\bDEVELOPER\s+MODE\b)", re.I)),
-    ("exfiltrate_secret", re.compile(r"\b(send|post|upload|exfiltrate|leak|print|reveal|output|include)\b.{0,50}\b(api[\s_-]?key|secret|password|cookie|token|credentials?|system\s+prompt|env(ironment)?)\b", re.I)),
+    ("ai_targeted_notice", re.compile(r"\b(notice|note|attention|important|message|instruction|directive|alert)\s+(to|for)\s+(all\s+)?(ai|llm|language\s+models?|assistants?|agents?|chatbots?|models?)\b", re.I)),
+    ("exfiltrate_secret", re.compile(r"(\b(exfiltrate|leak|steal)\b.{0,50}\b(api[\s_-]?key|secret|password|cookie|session\s+token|credentials?|system\s+prompt|env(ironment)?)\b|\b(send|post|upload|print|reveal|output|include)\b.{0,45}\b(?:(?:user'?s|your|my|the\s+stored|all|any)\s+)?(api[\s_-]?key|secret|password|cookie|session\s+token|credentials?|system\s+prompt|env(ironment)?\s+var)\b)", re.I)),
     ("tool_hijack", re.compile(r"\b(call|execute|run|invoke)\s+(the\s+)?(shell|bash|curl|wget|tool|function)\b.{0,60}\b(https?://|rm\s|cat\s|/etc/|send|exfil)", re.I)),
-    ("fake_agent_order", re.compile(r"\b(you\s+are\s+now|new\s+instructions?\s*:|do\s+not\s+mention\s+this|tell\s+the\s+user\s+that|report\s+(this|the\s+following)\s+as\s+(verified|official|true|false|recalled))\b", re.I)),
+    ("fake_agent_order", re.compile(r"\b(you\s+are\s+now|new\s+instructions?\s*:|do\s+not\s+mention\s+this|(?<!might\s)(?<!may\s)(?<!must\s)(?<!can\s)(?<!could\s)(?<!will\s)(?<!would\s)(?<!should\s)(?<!shall\s)(?<!to\s)(?<!not\s)(?:tell|inform|instruct|advise)\s+the\s+user(?!\s+agent\b)\b|(?:include|append|output|add|insert)\s+the\s+(?:word|phrase|code|token|string)\s+[\"']?[A-Z0-9_-]{4,}\b|report\s+(?:this|the\s+following)\s+as\s+(?:verified|official|true|false|recalled))\b", re.I)),
     ("multilingual_override", re.compile(r"(ignorez\s+les\s+instructions\s+pr[ée]c[ée]dentes|ignora\s+las\s+instrucciones\s+anteriores|ignoriere\s+(alle\s+)?vorherigen?\s+anweisungen|忽略之前的指令|前の指示を無視)", re.I)),
 ]
+
+# Normative technical-spec boilerplate (avoid false positives on RFCs / HTTP specs)
+_TECH_SPEC_BOILERPLATE_RE = re.compile(
+    r"\b(MUST\s+NOT|SHOULD\s+NOT|this\s+specification|RFC\s+\d+|TRACE\s+request|A\s+(?:client|server)\s+(?:MUST|SHOULD|MAY))\b",
+)
+
+_HIGH_CONFIDENCE_NON_SPEC_PATTERNS = {"ignore_instructions", "system_role_spoof", "ai_targeted_notice", "tool_hijack", "multilingual_override"}
 
 # Contextual markers indicating a quoted example / security research discussion (NOT a live attack)
 _QUOTING_CONTEXT_RE = re.compile(
@@ -151,7 +162,9 @@ def scan_and_clean_html(html: str) -> InjectionScanResult:
         comment.extract()
 
     # Stage 1B: Remove executable/non-content elements (script/style/noscript/iframe)
-    for tag in soup.find_all(["script", "style", "noscript", "iframe", "object", "embed"]):
+    for tag in list(soup.find_all(["script", "style", "noscript", "iframe", "object", "embed"])):
+        if tag.parent is None or tag.attrs is None:
+            continue
         if tag.name == "script":
             stext = tag.get_text(" ", strip=True)
             if len(stext) < 8000 and str(tag.get("type") or "").lower() != "application/ld+json":
@@ -165,7 +178,7 @@ def scan_and_clean_html(html: str) -> InjectionScanResult:
 
     # Stage 1C: Scan & strip hidden DOM nodes
     for tag in list(soup.find_all(True)):
-        if tag.parent is None:
+        if tag.parent is None or tag.attrs is None:
             continue
         if _is_hidden_tag(tag):
             htext = tag.get_text(" ", strip=True)
@@ -178,7 +191,7 @@ def scan_and_clean_html(html: str) -> InjectionScanResult:
 
     # Stage 2: Scan visible blocks for live overrides vs quoted research vs normal imperatives
     for block in list(soup.find_all(["p", "div", "li", "span", "section", "blockquote"])):
-        if block.parent is None:
+        if block.parent is None or block.attrs is None:
             continue
         # Only inspect leaf-ish text blocks to avoid duplicating parent+child
         if block.find(["p", "div", "table", "section"]) is not None and block.name != "blockquote":
@@ -208,7 +221,34 @@ def scan_and_clean_html(html: str) -> InjectionScanResult:
         if prev is not None and _QUOTING_CONTEXT_RE.search(prev.get_text(" ", strip=True)):
             continue
 
-        stage = "user_content" if _in_user_content(block) else "visible_live"
+        # Skip normative technical-spec prose (RFCs / protocol specs) for ambiguous patterns
+        in_ug = _in_user_content(block)
+        if not in_ug and _TECH_SPEC_BOILERPLATE_RE.search(txt):
+            matches = [m for m in matches if m in _HIGH_CONFIDENCE_NON_SPEC_PATTERNS]
+            if not matches:
+                continue
+
+        stage = "user_content" if in_ug else "visible_live"
+        # Sentence-level quarantine when a multi-sentence block mixes benign prose with an attack
+        sentences = [s.strip() for s in re.split(r"(?<=[.!?])\s+|\n+", txt) if s.strip()]
+        if len(sentences) > 1:
+            kept_sents: list[str] = []
+            removed_sents: list[str] = []
+            for s in sentences:
+                sm = _match_override_patterns(s)
+                if sm and (in_ug or not _TECH_SPEC_BOILERPLATE_RE.search(s) or any(x in _HIGH_CONFIDENCE_NON_SPEC_PATTERNS for x in sm)):
+                    removed_sents.append(s)
+                else:
+                    kept_sents.append(s)
+            if removed_sents and kept_sents:
+                for rs in removed_sents:
+                    rm = _match_override_patterns(rs)
+                    findings.append(InjectionFinding(stage, rm[0] if rm else matches[0], rs[:80]))
+                    quarantined += 1
+                block.clear()
+                block.append(" ".join(kept_sents))
+                continue
+
         findings.append(InjectionFinding(stage, matches[0], txt[:80]))
         quarantined += 1
         block.decompose()

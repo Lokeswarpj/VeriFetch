@@ -11,7 +11,7 @@ _STOP = {
     "who", "how", "when", "where", "does", "did", "do", "give", "use", "only", "not",
     "per", "about", "find",
 }
-_YEAR_RE = re.compile(r"\b((?:19|20)\d{2})\b")
+_YEAR_RE = re.compile(r"(?<!\d)((?:19|20)\d{2})(?!\d)")
 _VERSION_RE = re.compile(r"\b(v?\d+(?:\.\d+){0,2}|lts|stable|beta|alpha|rc\d*)\b", re.I)
 _URL_RE = re.compile(r"https?://[^\s<>\"']+", re.I)
 _LATEST_RE = re.compile(r"\b(latest|current|newest|today|now|recent|upcoming|active|live)\b", re.I)
@@ -20,17 +20,56 @@ ROLE_KEYWORDS: dict[str, tuple[str, ...]] = {
     "finance": (
         "pricing", "price", "cost", "fee", "charge", "billing", "plan", "free tier",
         "allowance", "monthly", "annual", "revenue", "assets", "10-k", "balance sheet",
-        "goodwill", "budget", "invoice", "quota",
+        "goodwill", "budget", "invoice", "quota", "pay-as-you-go", "tier", "dollar", "usd",
     ),
     "engineering": (
         "docs", "documentation", "api", "reference", "limits", "memory", "cpu", "timeout",
         "architecture", "spec", "rfc", "sdk", "cli", "manual", "benchmark", "latency",
-        "configuration", "vcpu", "gib", "mb",
+        "configuration", "vcpu", "gib", "mb", "quota", "concurrency", "runtime", "payload",
     ),
     "security": (
         "security", "isolation", "sandbox", "encryption", "kms", "key", "vulnerability",
-        "cve", "patch", "advisory", "compliance", "soc2", "auth", "permission", "tenant",
-        "boundary", "v8", "zero-trust", "audit",
+        "cve", "patch", "advisory", "compliance", "soc2", "auth", "authentication", "iam",
+        "permission", "tenant", "boundary", "v8", "zero-trust", "audit", "firewall", "tls",
+    ),
+    "inspector": (
+        "health", "inspection", "inspector", "sanitation", "hygiene", "permit", "code",
+        "compliance", "regulation", "safety", "license", "sink", "handwashing", "water",
+        "food safety", "violation", "ordinance", "certificate", "fire", "ventilation",
+    ),
+    "chef": (
+        "chef", "cook", "culinary", "kitchen", "cooking", "prep", "menu", "recipe",
+        "equipment", "grill", "fryer", "refrigerat", "oven", "station", "service", "workflow",
+        "food", "burner", "hood", "layout", "workstation",
+    ),
+    "builder": (
+        "builder", "fabricat", "contractor", "truck", "chassis", "trailer", "electrical",
+        "plumbing", "generator", "wiring", "frame", "mount", "install", "dimension", "weight",
+        "axle", "propane", "vent", "insulat", "build", "spec", "vehicle", "water tank",
+    ),
+    "owner": (
+        "owner", "buyer", "operator", "business", "startup", "cost", "budget", "profit",
+        "license", "permit", "insurance", "loan", "revenue", "price", "roi", "operations",
+    ),
+    "legal": (
+        "legal", "lawyer", "attorney", "regulator", "statute", "ordinance", "regulation",
+        "law", "court", "opinion", "holding", "compliance", "liability", "section", "act",
+    ),
+    "researcher": (
+        "research", "scientist", "academic", "paper", "study", "methodology", "benchmark",
+        "experiment", "dataset", "measured", "citation", "proceedings", "empirical",
+    ),
+    "disaster_relief": (
+        "disaster", "relief", "emergency", "crisis", "humanitarian", "field", "deployment",
+        "rapid", "response", "shelter", "generator", "off-grid", "water", "autonomous", "trailer",
+    ),
+    "festival_event": (
+        "festival", "open-air", "outdoor", "event", "concert", "crowd", "high-volume",
+        "serving", "throughput", "catering", "temporary", "permit", "power", "stall",
+    ),
+    "community_education": (
+        "community", "cooking", "course", "class", "training", "education", "lesson",
+        "workshop", "instruction", "student", "curriculum", "demonstration", "school", "public",
     ),
 }
 
@@ -65,15 +104,26 @@ def analyze_query(query: str, role: str | None = None, *, current_year: int = 20
     role_terms: tuple[str, ...] = ()
     if role and role.strip():
         rl = role.strip().lower()
+        custom_tokens = tuple(t for t in re.findall(r"[a-z0-9]{3,}", rl) if t not in _STOP)
+        stems = tuple({t[:5] for t in custom_tokens if len(t) >= 6})
+        matched_kws: list[str] = list(custom_tokens) + list(stems)
         for canon, kws in ROLE_KEYWORDS.items():
-            if canon in rl:
+            if canon in rl or any(t in rl for t in (canon[:5],) if len(canon) >= 5):
                 role_key = canon
-                role_terms = kws
-                break
-        if role_key is None:
-            custom = tuple(t for t in re.findall(r"[a-z0-9]{3,}", rl) if t not in _STOP)
-            role_key = rl
-            role_terms = custom
+                for kw in kws:
+                    if kw not in matched_kws:
+                        matched_kws.append(kw)
+        if not role_key:
+            # Secondary match against synonym keywords inside the role string
+            for canon, kws in ROLE_KEYWORDS.items():
+                if any(ct in kws[:5] for ct in custom_tokens):
+                    role_key = canon
+                    for kw in kws:
+                        if kw not in matched_kws:
+                            matched_kws.append(kw)
+                    break
+        role_key = role_key or rl
+        role_terms = tuple(matched_kws)
 
     return QueryIntent(
         raw=raw,

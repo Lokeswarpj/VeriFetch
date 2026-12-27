@@ -1,155 +1,126 @@
-# VeriFetch AI
+# VeriFetch AI — Evidence Intelligence Infrastructure for AI Agents
 
-An evidence-first local HTTP search engine for AI agents implementing Produck's official **`agent-search/1`** contract for **Hack the Flame 2.0**.
+An evidence-first local HTTP search engine implementing Produck's official **`agent-search/1`** contract for **Hack the Flame 2.0**.
 
-Instead of dumping 40,000-token web pages or returning chatbot guesses, VeriFetch AI gives external agents three fast, deterministic primitives:
+Rather than building a broad shallow wrapper or chatbot, VeriFetch AI concentrates engineering depth on **three interconnected core problems**:
 
-1. **`POST /find`** — Discovers and ranks candidate sources with verified dates, calibrated trust (`0..1`), and concise evidence-grounded fit notes (supporting request-scoped `source.search_url`, role focus, freshness filters, and spam/duplicate penalties).
-2. **`POST /inspect`** — Fetches safely (HTTP-first, Playwright JS fallback only when needed), classifies access (HTTP 200 login shell vs normal page, soft-404, challenge), quarantines prompt injections, parses HTML/tables/charts/PDFs into immutable SQLite snapshots, and returns **only a compact query-aware outline + warnings**.
-3. **`POST /open`** — Returns the **exact immutable slice** (`section`, `table`, or `chart`) for that `(url, slice_id, account)` scope without re-fetching or substituting newer content.
+1. **Excessive context consumption** — Adaptive Hierarchical Evidence Retrieval (AHER) & Minimum Sufficient Evidence Capsules (MSEC).
+2. **Unsupported claims & unreliable citations** — Provenance-Aware Evidence Graph, 10-check Evidence Sufficiency Engine, and deterministic Claim-Grounded Verification.
+3. **Structural information loss** — Semantic HTML table extraction (`rowspan`/`colspan`, nested tables, units, currency, periods, parenthetical negatives, footnotes), SVG charts, and multi-column/split-table PDFs.
 
-> Status: Local engine built, lint-clean, **58/58 offline tests passing**, local mimic benchmark passing, and official unmodified `run-benchmark.sh` **`MODE=check` passed**. Official `MODE=practice` and `MODE=final` runs have **not** been initiated.
+---
+
+## Measured Highlights (Offline Independent Corpus — NOT Official Final Score)
+
+| Metric | Measured Value | Baseline Comparison |
+| --- | :---: | --- |
+| Cold server startup | **1,916.9 ms** (1.92 s) | Down 43% from 3,374.1 ms (lazy `pymupdf`) |
+| HTTP-first vs Playwright browser | **4.35× faster** | `355.63 ms` vs `1,547.07 ms` |
+| Comparative accuracy (`dev` + `heldout`, 15 cases) | **100.0% (15/15)** | Basic BM25: `93.33%` (14/15) |
+| Token reduction (comparative corpus) | **87.34%** (`288.1 → 36.5` tok) | Baseline VeriFetch: `69.18%`; Fixed-512 RAG: `56.76%` |
+| Long-page token reduction (`local_benchmark.py`) | **98.25%** (`2,750 → 48` tok) | Target: ≥70% |
+| Claim verification (12 numerical/unit/qualifier traps) | **100.0% (12/12)** | Naive keyword overlap: **25.0% (3/12)** (+75 pp) |
+| Prompt-injection recall / leak / benign FP | **1.0 / 0 / 0** | Preserves real deadlines & quoted examples |
+| Automated offline regression suite | **91 / 91 passed** | Ruff lint: **0 errors** |
+| Official `MODE=check` smoke test | **PASS** | `Engine smoke check passed.` |
+
+See [docs/ablation_study.md](docs/ablation_study.md) and [docs/benchmark_results.md](docs/benchmark_results.md) for full measured tables and live `MODE=practice` progression.
 
 ---
 
 ## Architecture
 
 ```text
-server.py                  # Foreground CLI (--host, --port, --log-level)
+server.py                     # Foreground CLI (--host, --port, --log-level)
 app/
-├── main.py                # FastAPI app (/find, /inspect, /open, /health) & custom error envelope
-├── config.py              # Typed env/.env settings (no secrets logged)
-├── contract.py            # Strict Pydantic v2 agent-search/1 models & UTF-8 byte caps
-├── harness.py             # Finite-state orchestration, deadline propagation, caching, fallback
-├── storage.py             # Transactional SQLite (WAL) immutable snapshots & scoped slices
-├── slicing.py             # Deterministic opaque slice IDs & BM25+entity/numeric/date ranking
-├── metrics.py             # Privacy-safe local latency/token/cache/retrieval metrics
+├── main.py                   # FastAPI (/find, /inspect, /open, /health, /showcase) & error envelope
+├── config.py                 # Typed env/.env settings (no secrets logged)
+├── contract.py               # Strict Pydantic v2 agent-search/1 models & UTF-8 byte caps
+├── harness.py                # 14-stage adaptive runtime harness, deadlines, caching, showcase API
+├── showcase.py               # Additive live Technical Showcase UI (GET /showcase)
+├── storage.py                # Transactional SQLite WAL (snapshots, slices, url_latest, evidence_nodes/edges)
+├── slicing.py                # Deterministic opaque slice IDs, atomic tables & query-aware outline previews
+├── metrics.py                # Privacy-safe local latency/token/cache/retrieval metrics
+├── evidence/                 # NEW: Core Evidence Intelligence Layer
+│   ├── aher.py               # 12-granularity AHER tree, intent analyzer & hybrid retrieval
+│   ├── graph.py              # Provenance-aware Evidence Graph (structural vs inferred edges)
+│   ├── sufficiency.py        # 10-check deterministic Evidence Sufficiency Engine + bounded expansion
+│   └── capsule.py            # Minimum Sufficient Evidence Capsules (greedy utility/token^0.35)
 ├── search/
-│   ├── query.py           # Intent parser (phrases, years, versions, role, historical/latest)
-│   ├── providers.py       # source.search_url (HTML/JSON/JS), API providers, zero-key public fallback
-│   ├── dedupe.py          # Canonical URL & snippet-shingle near-duplicate clustering
-│   └── rank.py            # Weighted BM25 + provenance + role + freshness - spam ranker
+│   ├── query.py              # Intent parser (phrases, FY years, versions, roles, historical/latest)
+│   ├── providers.py          # source.search_url, APIs & official zero-key sources (SEC EDGAR, Caselaw, IETF, PEPs, ACL, Docs)
+│   ├── dedupe.py             # Canonical URL & snippet-shingle near-duplicate clustering
+│   └── rank.py               # Primary-over-secondary, role, freshness, originality & anti-listicle ranker
 ├── retrieval/
-│   ├── url_policy.py      # HTTP(S) only, DNS + redirect SSRF defense, narrow allowlist
-│   ├── access.py          # Login/JS/soft-404/challenge classifier & isolated account sessions
-│   ├── fetch.py           # Async httpx pool, streaming byte cap, 429 Retry-After, ETag 304
-│   └── browser.py         # Lazy singleton Playwright Chromium renderer (semaphore-bounded)
+│   ├── url_policy.py         # HTTP(S) only, DNS + redirect SSRF defense, narrow bench allowlist
+│   ├── access.py             # Login shell / JS shell / soft-404 / challenge classifier & scoped sessions
+│   ├── fetch.py              # Async httpx pool, streaming 25 MiB cap, 429 Retry-After, ETag 304
+│   └── browser.py            # Lazy singleton Playwright Chromium renderer (semaphore-bounded)
 ├── extract/
-│   ├── normalize.py       # ISO date parsing (JSON-LD, meta, <time>, PDF metadata)
-│   ├── structure.py       # Shared ExtractedBlock / ExtractedDocument model
-│   ├── tables.py          # rowspan/colspan expansion, multi-row headers, units, footnotes
-│   ├── html.py            # Heading tree, chrome stripping, SVG & image-only chart handling
-│   └── pdf.py             # PyMuPDF multi-column extraction, table detection, scanned fallback
+│   ├── normalize.py          # Verified ISO date parsing (JSON-LD, meta, <time>, PDF metadata)
+│   ├── structure.py          # Extended ExtractedBlock (units, currency, periods, footnotes, chart_data)
+│   ├── tables.py             # rowspan/colspan, nested tables, financial metadata, row slicing
+│   ├── html.py               # Heading tree, wiki cutoff, SEC XBRL unwrapping, SVG charts, link preservation
+│   └── pdf.py                # Lazy PyMuPDF: multi-column, header/footer strip, split-table stitching, rotation
 └── safety/
-    ├── injection.py       # Two-stage hidden/comment/base64/visible injection quarantine
-    ├── provenance.py      # Exact URL/heading/page/row provenance record
-    └── verify.py          # Deterministic claim verification (numbers, years, negation)
+    ├── injection.py          # Two-stage hidden/comment/base64/review quarantine (zero RFC false positives)
+    ├── provenance.py         # Exact URL/heading/page/row provenance record
+    └── verify.py             # SUPPORTED/CONTRADICTED/INSUFFICIENT/AMBIGUOUS deterministic verifier
 ```
 
 ---
 
-## Quickstart (Idempotent Bootstrap)
+## Quickstart & Technical Showcase
 
-### Windows (PowerShell)
+### Bootstrap (Idempotent)
 ```powershell
-powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1
+powershell -NoProfile -ExecutionPolicy Bypass -File scripts\bootstrap.ps1   # Windows
+bash scripts/bootstrap.sh                                                   # Linux / macOS / Git Bash
 ```
+Verify prerequisites: `.venv\Scripts\python.exe scripts\doctor.py`
 
-### Linux / macOS / Git Bash
-```bash
-bash scripts/bootstrap.sh
-```
-
-Running bootstrap a second time skips healthy installs and prints `idempotent: no changes needed`.
-
-Check prerequisites at any time:
-```powershell
-.venv\Scripts\python.exe scripts\doctor.py
-```
-
-### Start the Server (Foreground)
+### Start the Foreground Server
 ```powershell
 .venv\Scripts\python.exe server.py --port 8787
 ```
-Starts in ~3 seconds with zero network calls or downloads during startup. Health & local metrics: `GET http://127.0.0.1:8787/health`.
+- **Official API:** `POST /find`, `POST /inspect`, `POST /open` (`agent-search/1`, zero extra fields)
+- **Health & Metrics:** `GET http://127.0.0.1:8787/health`
+- **Live Technical Showcase:** `http://127.0.0.1:8787/showcase` — inspect real AHER nodes, `structural` vs `inferred` Evidence Graph edges, 10-check Sufficiency Engine, MSEC capsules, financial tables, claim verification verdicts, token reduction %, and measured latencies.
 
 ---
 
-## Official Contract (`agent-search/1`)
+## Reproducible Testing & Evaluations
 
-See [docs/official_contract.md](docs/official_contract.md) for the full verified schema.
-
-- **Limits**: `/find` and `/inspect` ≤ **65,536 bytes** UTF-8; `/open` ≤ **262,144 bytes** UTF-8; standard call **20s**; no HTTP redirects.
-- **Warnings** (`/inspect`, `/open`): `login_required`, `not_found`, `outdated`, `injection`, `partial`, `other` (`detail` ≤ 300 chars).
-- **Errors** (all endpoints): `{ "error": { "code": "unsupported|blocked|not_found|internal", "message": "..." } }` (never FastAPI's `detail` wrapper; secrets redacted).
-
-### Example Calls (`curl`)
-```bash
-# 1. Discover sources
-curl -s http://127.0.0.1:8787/find -H "Content-Type: application/json" \
-  -d '{"contract":"agent-search/1","query":"IANA HTTP Status Code Registry","role":"engineering","freshness":null}'
-
-# 2. Inspect page outline (no full-page dump)
-curl -s http://127.0.0.1:8787/inspect -H "Content-Type: application/json" \
-  -d '{"contract":"agent-search/1","url":"https://www.iana.org/assignments/http-status-codes/http-status-codes.xhtml","query":"Unprocessable Content 422 Too Early 425"}'
-
-# 3. Open exact immutable slice
-curl -s http://127.0.0.1:8787/open -H "Content-Type: application/json" \
-  -d '{"contract":"agent-search/1","url":"https://www.iana.org/assignments/http-status-codes/http-status-codes.xhtml","slice_id":"<slice_id_from_inspect>"}'
-```
-
----
-
-## Configuration (`.env`)
-
-Copy `.env.example` to `.env` (git-ignored). Key settings:
-
-| Variable | Default | Purpose |
-| --- | --- | --- |
-| `HOST` / `PORT` | `127.0.0.1` / `8787` | Server bind address |
-| `SEARCH_PROVIDER` | `auto` | `auto`, `brave`, `tavily`, `serper`, `exa`, `searxng`, `public`, `fixture` |
-| `SEARCH_API_KEY` | *(empty)* | Optional search API key; zero-key public fallback works without it |
-| `SEARCH_ENDPOINT` | *(empty)* | Optional SearXNG JSON endpoint |
-| `LLM_ENABLED` | `false` | Optional model assistance (never required, never receives `account` or secrets) |
-| `BROWSER_ENABLED` | `true` | Headless Chromium fallback strictly for JS shells |
-| `ALLOWED_BENCH_HOSTS` | `.sites.hack.produck.dev` | Narrow domain suffix allowed for benchmark test-site auth/search |
-| `REQUEST_DEADLINE_MS` | `18500` | Per-request budget safely under the 20s standard call limit |
-| `CACHE_TTL_SECONDS` | `900` | Snapshot revalidation TTL (immutable old slices remain openable) |
-
----
-
-## Tests & Evaluation
-
-Run lint, all offline test suites (unit, adversarial, integration, held-out), and the local mimic benchmark:
 ```powershell
-.venv\Scripts\python.exe scripts\test_all.py
-```
+# Lint & full offline regression suite (91 tests)
+.venv\Scripts\python.exe -m ruff check app server.py scripts tests eval
+.venv\Scripts\python.exe -m pytest -m "not live" -v
 
-Key measured offline results (details in [docs/test_results.md](docs/test_results.md) and [docs/benchmark_results.md](docs/benchmark_results.md)):
-- **Ruff lint**: 0 errors
-- **Pytest (offline)**: **58 passed, 0 failed**
-- **Exact-match top-1 (synthetic benchmark)**: **10/10**
-- **Long-page token reduction**: **98.25%** (`2,750 → 48` tokens); aggregate **79.19%**
-- **Injection recall / leak / benign FPR**: **1.0 / 0 / 0**
-- **Static HTTP-first vs Playwright browser**: **3.77× faster**
+# Local mimic benchmark (end-to-end /find -> /inspect -> /open + HTTP vs browser)
+.venv\Scripts\python.exe eval\local_benchmark.py
+
+# 5-baseline comparative evaluation (dev + held-out)
+.venv\Scripts\python.exe eval\comparative_eval.py
+
+# 6-variant controlled ablation study
+.venv\Scripts\python.exe eval\ablation_eval.py
+```
 
 ---
 
 ## Official Benchmark Runner (`run-benchmark.sh`)
 
 ```bash
-# Local smoke check (does not submit or use quota)
-MODE=check PORT=8787 \
-  ENGINE_CMD=".venv/Scripts/python.exe server.py --port 8787" \
-  QUERY="IANA HTTP Status Code Registry" \
-  bash run-benchmark.sh
+# Smoke check (unmodified runner, zero quota used)
+MODE=check PORT=8787 ENGINE_CMD=".venv/Scripts/python.exe server.py --port 8787" \
+  QUERY="IANA HTTP Status Code Registry" bash run-benchmark.sh
 
-# Practice (requires your identity; shares 50 non-void runs per team+IP)
+# Practice run (shares 50 non-void runs per team+IP)
 MODE=practice NAME="Your Name" TEAM_NAME="Your Team" EMAIL="you@example.org" \
   ENGINE_NAME="VeriFetch AI" ENGINE_CMD=".venv/Scripts/python.exe server.py --port 8787" \
   PORT=8787 bash run-benchmark.sh
 
-# Final (ONLY after explicit team approval — locks 1 official submission!)
+# Final run (ONLY with explicit approval — locks 1 official submission!)
 MODE=final NAME="Your Name" TEAM_NAME="Your Team" EMAIL="you@example.org" \
   ENGINE_NAME="VeriFetch AI" ENGINE_CMD=".venv/Scripts/python.exe server.py --port 8787" \
   PORT=8787 bash run-benchmark.sh
@@ -157,12 +128,21 @@ MODE=final NAME="Your Name" TEAM_NAME="Your Team" EMAIL="you@example.org" \
 
 ---
 
-## Honest Limitations
-- **TLS / public provider variance**: TLS verification is **always enabled** (never disabled). In environments where a public host's certificate is rejected or a zero-key search endpoint throttles (e.g., DDG HTTP 202), configuring a `SEARCH_API_KEY` (Brave/Tavily/Serper/Exa) improves general-web recall.
-- **Scanned PDFs & image-only charts**: OCR is not enabled by default; scanned pages and raster-only charts return truthful `partial` warnings instead of guessed values.
-- **Prompt-injection defense**: Defense-in-depth heuristic + contextual quoting classifier (no universal guarantee against arbitrary novel phrasing).
-- **Local vs official scores**: Offline fixture metrics validate correctness and regressions, **not** hidden Hack the Flame 2.0 final task scores.
-- **Hand-in checklist**: See [docs/submission_checklist.md](docs/submission_checklist.md).
+## Documentation Index
 
-## License / Integrity
-Built strictly against public documentation, authorized fixtures, and Produck's unmodified `run-benchmark.sh`. Zero hardcoded practice answers, URLs, or benchmark workarounds.
+- [BUILD_STATUS.md](BUILD_STATUS.md) — tracked phase-by-phase checklist
+- [docs/architecture.md](docs/architecture.md) — system diagram, 14-stage harness & SQLite schema
+- [docs/innovation.md](docs/innovation.md) — deep technical write-up of all 6 innovations
+- [docs/official_contract.md](docs/official_contract.md) — verified `agent-search/1` schema
+- [docs/test_matrix.md](docs/test_matrix.md) & [docs/test_results.md](docs/test_results.md) — coverage & real test outputs
+- [docs/benchmark_results.md](docs/benchmark_results.md) — comparative eval, local mimic, `MODE=check` & `MODE=practice`
+- [docs/ablation_study.md](docs/ablation_study.md) — controlled ablation table & takeaways
+- [docs/submission_checklist.md](docs/submission_checklist.md) — 3-minute demo script, write-up & hand-in checklist
+
+---
+
+## Honest Limitations
+- **Zero-key public search variance:** Without a `SEARCH_API_KEY` (Brave/Tavily/Serper/Exa), general open-web recall depends on public APIs (SEC EDGAR, Harvard Caselaw, Cornell LII, IETF Datatracker, Python PEPs, `endoflife.date`, ACL Anthology, official docs, Wikipedia/Wikisource). TLS verification always remains strictly enabled (`verify=True`).
+- **Scanned PDFs & raster charts:** Optional Tesseract OCR is used only when `tesseract` is installed locally; otherwise scanned pages and image-only charts emit truthful `partial` warnings without guessing values.
+- **Prompt-injection defense:** Defense-in-depth deterministic quarantine (no universal guarantee against arbitrary novel phrasing).
+- **Offline vs official scores:** Comparative/ablation metrics validate engineering depth on independent fixtures, **not** hidden Hack the Flame 2.0 final task scores.

@@ -8,7 +8,7 @@ from dataclasses import dataclass
 
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, Response
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.config import Settings, load_settings
@@ -27,7 +27,9 @@ from app.retrieval.access import AccountSessionManager
 from app.retrieval.browser import BrowserRenderer
 from app.retrieval.fetch import AdaptiveFetcher
 from app.search.providers import SearchRegistry
+from app.showcase import SHOWCASE_HTML
 from app.storage import SnapshotStore
+from app.trace import RequestTracer
 
 
 @dataclass
@@ -50,6 +52,7 @@ async def lifespan(app: FastAPI):
     fetcher = AdaptiveFetcher(settings, sessions)
     browser = BrowserRenderer(settings) if settings.browser_enabled else None
     metrics = MetricsCollector()
+    tracer = RequestTracer(settings.resolved_trace_path(), enabled=settings.trace_requests)
     registry = SearchRegistry(settings)
     harness = VeriFetchHarness(
         settings=settings,
@@ -59,6 +62,7 @@ async def lifespan(app: FastAPI):
         sessions=sessions,
         search_registry=registry,
         metrics=metrics,
+        tracer=tracer,
     )
     app.state.vf = AppState(
         settings=settings,
@@ -141,6 +145,30 @@ def _validate_model(model_cls, payload):
 async def health(request: Request):
     vf: AppState = request.app.state.vf
     return {"status": "ok", "contract": "agent-search/1", "metrics": vf.metrics.snapshot()}
+
+
+@app.get("/showcase", response_class=HTMLResponse)
+async def showcase_page():
+    return HTMLResponse(content=SHOWCASE_HTML)
+
+
+@app.post("/api/showcase/analyze")
+async def showcase_analyze(request: Request):
+    payload = await _parse_json_body(request)
+    if not isinstance(payload, dict):
+        raise EngineError("unsupported", "Expected JSON object", 400)
+    query = str(payload.get("query") or "").strip()
+    if not query:
+        raise EngineError("unsupported", "Field 'query' is required.", 400)
+    vf: AppState = request.app.state.vf
+    result = await vf.harness.analyze_for_showcase(
+        query=query,
+        url=str(payload.get("url") or ""),
+        raw_html=str(payload.get("raw_html") or ""),
+        claim=str(payload.get("claim")) if payload.get("claim") else None,
+        role=str(payload.get("role")) if payload.get("role") else None,
+    )
+    return JSONResponse(content=result)
 
 
 @app.post("/find")

@@ -23,6 +23,18 @@ class ExtractedBlock:
     table_meta: str = ""
     warnings: list[WarningItem] = field(default_factory=list)
     provenance: dict[str, Any] = field(default_factory=dict)
+    # Extended structural & financial metadata (defaults preserve backward compatibility)
+    level: int = 1
+    parent_index: int | None = None
+    footnotes: list[str] = field(default_factory=list)
+    units: str = ""
+    currency: str = ""
+    periods: list[str] = field(default_factory=list)
+    is_restated: bool = False
+    is_code: bool = False
+    chart_data: dict[str, Any] = field(default_factory=dict)
+    char_start: int | None = None
+    char_end: int | None = None
 
 
 @dataclass

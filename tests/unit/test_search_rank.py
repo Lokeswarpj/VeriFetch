@@ -55,3 +55,35 @@ def test_original_small_site_beats_spam_and_duplicates():
 
 def test_no_match_empty_list_valid():
     assert rank_candidates([], analyze_query("nonexistent topic", None)) == []
+
+
+def test_empirical_primary_report_beats_seo_listicles_and_superseded_docs():
+    cands = [
+        Candidate(url="https://devtoolradar.sites.hack.produck.dev/job-queue-guide", title="The 10 best job queues, ranked", snippet="Which job queue should you use for 10,000 small jobs a day on one server?", date="2026-12-11", raw_rank=0, authority_hint=0.75),
+        Candidate(url="https://cloudadvisor.sites.hack.produck.dev/job-queues-compared", title="Job queues compared by experts", snippet="Our experts compared every major job queue for 10,000 small jobs.", date="2026-12-09", raw_rank=1, authority_hint=0.75),
+        Candidate(url="https://marta-builds.sites.hack.produck.dev/2026/five-queues-one-month", title="I ran five job queues for a month", snippet="One 2-core server, 10,000 jobs a day, 30 days. Raw results CSV and scripts and logs linked.", date="2026-10-19", raw_rank=2, authority_hint=0.75),
+    ]
+    ranked = rank_candidates(cands, analyze_query("job queue 10,000 jobs a day on one server", None), is_site_search=True)
+    assert "marta-builds" in ranked[0].url
+    assert ranked[0].trust > ranked[1].trust
+
+    rfcs = [
+        Candidate(url="https://www.rfc-editor.org/rfc/rfc7231.html", title="RFC 7231: HTTP/1.1 Semantics and Content", snippet="Historical/obsoleted RFC 7231. Superseded/replaced by RFC 9110.", date="2014-06-01", raw_rank=0, authority_hint=0.45),
+        Candidate(url="https://www.rfc-editor.org/rfc/rfc9110.html", title="RFC 9110: HTTP Semantics", snippet="Official IETF RFC 9110: HTTP Semantics.", date="2022-06-01", raw_rank=1, authority_hint=0.96),
+    ]
+    rfc_ranked = rank_candidates(rfcs, analyze_query("revalidating proxy-transformed HTTP response", None))
+    assert "rfc9110" in rfc_ranked[0].url
+
+
+def test_broad_custom_role_ordering():
+    cands = [
+        Candidate(url="https://foodtruck.example/kitchen-workflow", title="Mobile Kitchen Prep & Cooking Layout", snippet="Chef workstation, grill, fryer, and burner layout for fast menu service.", raw_rank=0, authority_hint=0.8),
+        Candidate(url="https://foodtruck.example/sanitation-permits", title="Health Permits, Handwashing Sinks & Sanitation Code", snippet="Inspection compliance, water sanitation, ventilation code, and food safety license.", raw_rank=1, authority_hint=0.8),
+        Candidate(url="https://foodtruck.example/chassis-electrical", title="Truck Chassis, Generator Wiring & Plumbing Specs", snippet="Fabricator guide for trailer frame, axle weight, propane tank, and electrical wiring.", raw_rank=2, authority_hint=0.8),
+    ]
+    insp = rank_candidates(cands, analyze_query("what is a mobile kitchen", "health inspector"), is_site_search=True)
+    chef = rank_candidates(cands, analyze_query("what is a mobile kitchen", "chef"), is_site_search=True)
+    builder = rank_candidates(cands, analyze_query("what is a mobile kitchen", "truck builder"), is_site_search=True)
+    assert insp[0].url.endswith("/sanitation-permits")
+    assert chef[0].url.endswith("/kitchen-workflow")
+    assert builder[0].url.endswith("/chassis-electrical")

@@ -1,6 +1,6 @@
 # Submission Checklist — Hack the Flame 2.0
 
-Reference: https://hack.produck.dev/flame/benchmark (verified 2026-12-27)
+Reference: https://hack.produck.dev/flame/benchmark
 
 ## 1. Live Benchmark Run (`MODE=final`)
 > **Note:** A scored benchmark run is **not** the Flame project hand-in. `MODE=final` locks **one** non-void official submission per team name + IP.
@@ -8,43 +8,30 @@ Reference: https://hack.produck.dev/flame/benchmark (verified 2026-12-27)
 - [x] Official `agent-search/1` HTTP contract implemented strictly (`/find`, `/inspect`, `/open`).
 - [x] Unmodified `run-benchmark.sh` present (SHA-256: `5BF5F8FD7E2EDB127A944A6E6DB51AFA4CF689E4E47990A61598F1708CEA298C`).
 - [x] Local `MODE=check` passes (`Engine smoke check passed.`).
-- [x] Offline unit, adversarial, integration, held-out suites pass.
-- [ ] Optional: Set `SEARCH_API_KEY` (Brave/Tavily/Serper/Exa) in `.env` if you want broader live web recall beyond zero-key public providers during practice/final.
-- [ ] Confirm `NAME`, `TEAM_NAME`, `EMAIL` (and team pass if required by organizers).
-- [ ] Run `MODE=practice` (up to 50 non-void runs shared by team+IP) and inspect feedback.
-- [ ] **Only after explicit team approval**, run `MODE=final` once during the finals window (opened Dec 26 at 12:30 UTC / 18:00 IST).
-
-Exact commands (PowerShell/Git Bash):
-```bash
-# Practice (do not commit credentials or resume handles)
-MODE=practice NAME="Your Name" TEAM_NAME="Your Team" EMAIL="you@example.org" \
-  ENGINE_NAME="VeriFetch AI" ENGINE_CMD=".venv/Scripts/python.exe server.py --port 8787" \
-  PORT=8787 bash run-benchmark.sh
-
-# Final (ONLY with explicit approval — locks 1 official submission)
-MODE=final NAME="Your Name" TEAM_NAME="Your Team" EMAIL="you@example.org" \
-  ENGINE_NAME="VeriFetch AI" ENGINE_CMD=".venv/Scripts/python.exe server.py --port 8787" \
-  PORT=8787 bash run-benchmark.sh
-```
+- [x] Offline unit, randomized table, PDF, evidence intelligence, adversarial, showcase, integration, held-out suites pass (**91/91**).
+- [x] 5-baseline comparative evaluation and controlled ablation study executed with real measured outputs (`docs/benchmark_results.md`, `docs/ablation_study.md`).
+- [x] Multiple `MODE=practice` runs completed (`4/55 → 8/55 → 13/55 → 16/55` prior to AHER upgrade; latest practice run in progress/documented in `docs/benchmark_results.md`).
+- [ ] Optional: Set `SEARCH_API_KEY` (Brave/Tavily/Serper/Exa) in `.env` for broader live web recall.
+- [ ] **Only after explicit team approval**, run `MODE=final` once during the finals window.
 
 ## 2. Flame Project Hand-In (Separate Deliverable)
-- [ ] **Public GitHub repository**: Intended remote `https://github.com/Lokeswarpj/VeriFetch.git` — review `git status` & `git diff`, confirm `.env` / DBs / secrets are ignored, **push only after user approval**.
-- [ ] **Demo video (<= 3 minutes)** — draft script below; record genuinely from live terminal/API output.
-- [ ] **Short write-up** — draft below explaining the engine and actual use of Produck.
-- [ ] **Hand-in destination**: Marked *"pending confirmation"* on official guide as of 2026-12-27 — confirm destination with organizers.
-- [ ] Deployed URL (optional; not required).
+- [x] Repository pushed at initial build (`e256970`); **review & approve push** for the Strategic Architecture Upgrade commit on `https://github.com/Lokeswarpj/VeriFetch.git`.
+- [ ] Confirm GitHub repository visibility is **Public**.
+- [ ] **Demo video (≤ 3 minutes)** — authentic technical-depth script below.
+- [x] **Short write-up** — draft below highlighting innovation, depth, ablation evidence, and Produck integration.
+- [ ] **Hand-in destination** — confirm official submission link/form with organizers.
 
-## 3. Demo Video Script (<= 3:00)
-1. **0:00–0:25 — Problem**: Agents waste 40k+ tokens on full-page dumps, cite unsupported claims, obey hidden prompt injections, and break on HTTP 200 login shells & tables.
-2. **0:25–0:55 — Architecture**: Show `server.py` startup (<3s) and explain `agent-search/1` (`POST /find` → `POST /inspect` → `POST /open`), immutable SQLite snapshots, SSRF defense, and two-stage prompt-injection quarantine.
-3. **0:55–1:40 — Live Demo (`/find` → `/inspect` → `/open`)**: Run the live `IANA HTTP Status Code Registry` query showing `trust: 0.99`, `outline` returning a compact 254-token Markdown table slice (instead of the whole registry), and `/open` reproducing exact `421`/`422`/`425` rows & RFC references.
-4. **1:40–2:15 — Safety & Access Demo**: Show `/inspect` on the mixed-injection fixture returning `warnings: [{"code":"injection",...}]` while preserving the real deadline (`2027-01-19`) and quoted research example, and the HTTP 200 login-shell warning vs normal page with "Sign in" link.
-5. **2:15–2:45 — Benchmark & Smoke Check**: Show `eval/runs/local_benchmark.json` metrics (98.25% long-page token reduction, 3.81x HTTP-first vs always-browser speedup, 10/10 exact-match on synthetic fixtures) and `bash run-benchmark.sh` printing `Engine smoke check passed.`.
-6. **2:45–3:00 — Close & Limitations**: Honest note on zero-key TLS/provider variance, scanned OCR fallback, and link to GitHub repo.
+## 3. Technical-Depth Demo Video Script (≤ 3:00)
+1. **0:00–0:20 — Focused Problem Statement**: Why generic RAG wastes context and misleads agents on financial tables, contradictions, and unverified claims. Focus on **3 deep problems**: token bloat, unsupported claims/citations, and structural loss.
+2. **0:20–0:55 — Live Showcase (`/showcase`): Financial Table & Units**: Start `python server.py --port 8787` (**1.92 s** cold start), open `http://127.0.0.1:8787/showcase`, run **Preset: Financial Table** live — point out `rowspan`/`colspan`, `USD in millions`, parenthetical negative `(47.8)`, Evidence Graph `structural` vs `inferred` edges, 10-check Sufficiency Engine, and `CONTRADICTED` vs `SUPPORTED` claim diagnostics (`+47.8` vs `(47.8)`).
+3. **0:55–1:30 — Live Showcase: Temporal Amendment & Prompt Injection**: Run **Preset: Temporal Amendment** (`SUPERSEDES` edge connecting Ordinance 112/AC suspending 108/AC) and **Preset: Mixed Prompt Injection** (quarantining planted AI review notice while preserving `2027-01-19` deadline and quoted research example).
+4. **1:30–2:05 — Official `agent-search/1` Flow**: Show `POST /find` → `POST /inspect` → `POST /open` (exact schemas, immutable `slice_id`, zero extra fields) and unmodified `run-benchmark.sh` printing `Engine smoke check passed.`.
+5. **2:05–2:40 — Comparative & Ablation Evidence**: Show measured tables — **100% (15/15)** accuracy at **87.34%** token reduction vs **69.18%** baseline & **56.76%** fixed-512 RAG; ablation proving structure-aware tables (**+21.43 pp**), Evidence Graph (**+7.14 pp**), Sufficiency (**+7.14 pp**), AHER (**-53% tokens**), and Claim Verification (**100% vs 25% naive**).
+6. **2:40–3:00 — Honest Results & Produck Integration**: Note real practice progression, limitations (zero-key web recall, OCR availability), and GitHub link.
 
-## 4. Short Write-Up Draft (Project Hand-In)
-> **VeriFetch AI** is a local HTTP search engine built for Produck's Hack the Flame 2.0 `agent-search/1` benchmark contract. Rather than returning whole-page dumps or chatbot summaries, it separates discovery (`POST /find`), query-aware structural inspection (`POST /inspect`), and immutable evidence extraction (`POST /open`).
+## 4. Short Write-Up Draft
+> **VeriFetch AI** is an evidence intelligence infrastructure layer for autonomous AI agents implementing Produck's Hack the Flame 2.0 `agent-search/1` HTTP contract. Rather than building a broad shallow wrapper or chatbot, we went deep on three interconnected problems: **excessive context consumption**, **unsupported claims/unreliable citations**, and **structural information loss**.
 >
-> Key capabilities include: request-scoped `source.search_url` discovery (HTML form, JSON API, and Playwright JS fallback) plus concurrent public/API web search; role-aware and freshness/period-aware ranking with spam/duplicate penalties; semantic HTML table (`rowspan`/`colspan`, units, negatives, footnotes), SVG/image chart, and PyMuPDF PDF extraction; HTTP-first retrieval with SSRF-safe DNS/redirect validation, scoped `account` session isolation, and HTTP 200 login-shell detection; and a two-stage prompt-injection detector that quarantines hidden/live overrides while preserving real deadlines and quoted research examples.
+> Our architecture introduces five composable deterministic innovations on top of immutable SQLite snapshots: (1) **Adaptive Hierarchical Evidence Retrieval (AHER)** indexing 12 granularities with hybrid BM25 + char-trigram + entity/number/period/header scoring; (2) a **Provenance-Aware Evidence Graph** persisted in SQLite strictly separating `structural` layout edges from evidence-backed `inferred` edges (`SUPERSEDES`, `SUPPORTS`, `CONTRADICTS`); (3) a **10-check Evidence Sufficiency Engine** with bounded graph-guided expansion; (4) **Minimum Sufficient Evidence Capsules (MSEC)** selected greedily via utility per token^0.35 without dropping units, footnotes, or counter-evidence; and (5) **Claim-Grounded Verification** returning `SUPPORTED`, `CONTRADICTED`, `INSUFFICIENT`, or `AMBIGUOUS` across scale, unit, qualifier, bound, fiscal-year, sign, and contrast traps.
 >
-> **How we used Produck**: We integrated the Produck plugin and MCP tooling inside Antigravity to draw the Hack the Flame 2.0 theme, align strictly with Produck's published `agent-search/1` contract (`https://hack.produck.dev/flame/benchmark`), and validate our local engine directly against Produck's unmodified `run-benchmark.sh` runner (`MODE=check` passed).
+> **Measured validation:** Across our independent 15-case dev+held-out corpus, upgraded VeriFetch AI achieved **100% accuracy (15/15)** at **87.34% token reduction** (vs 56.76% fixed-512 RAG and 69.18% flat slicing). Our controlled ablation proved every innovation contributes measurably: removing structure-aware tables dropped accuracy **−21.43 pp**, removing the Evidence Graph or Sufficiency Engine dropped **−7.14 pp**, removing AHER more than doubled tokens (`39.1 → 83.4`), and claim verification beat naive lexical overlap **100% vs 25%**. We integrated Produck by aligning strictly with `agent-search/1`, validating via unmodified `run-benchmark.sh` (`MODE=check` & `MODE=practice`), and using the Produck Antigravity plugin/MCP tooling to draw the event theme.

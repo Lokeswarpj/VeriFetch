@@ -4,15 +4,18 @@ from __future__ import annotations
 
 import re
 import threading
+import warnings
 from dataclasses import dataclass
 from urllib.parse import urljoin, urlparse
 
 import httpx
-from bs4 import BeautifulSoup
+from bs4 import BeautifulSoup, XMLParsedAsHTMLWarning
 
 from app.config import Settings
 from app.contract import AccountInput
 from app.retrieval.url_policy import extract_origin, is_account_allowed_for_url, validate_url
+
+warnings.filterwarnings("ignore", category=XMLParsedAsHTMLWarning)
 
 AccessClass = str  # ok | auth_required | forbidden | challenge | soft_404 | js_shell | empty | unsupported_media
 
@@ -23,8 +26,14 @@ _CHALLENGE_RE = re.compile(
 )
 _LOGIN_TITLE_RE = re.compile(r"\b(sign in|log in|login|authenticate|members only|account required)\b", re.I)
 _LOGIN_BODY_RE = re.compile(
-    r"(please (sign|log) in to (view|continue|access)|must be logged in|authentication required|"
-    r"members only|enter your (username|email) and password|session expired)",
+    r"(please\s+(?:sign|log)\s+in\s+to\s+(?:view|continue|read|see|access|reply)|"
+    r"(?:sign|log)\s+in\s+to\s+(?:continue|view|read|see|access|reply)|"
+    r"0\s+replies\s+shown|"
+    r"(?:sign\s+in|login|log\s+in|authentication)\s+required|"
+    r"must\s+be\s+(?:logged|signed)\s+in|"
+    r"members[- ]only(?:\s+content)?|"
+    r"enter\s+your\s+(?:username|email)\s+and\s+password|"
+    r"session\s+expired)",
     re.I,
 )
 _SOFT_404_TITLE_RE = re.compile(r"\b(404|page not found|not found|does not exist|moved permanently)\b", re.I)
@@ -64,7 +73,15 @@ def classify_html_response(status_code: int, final_url: str, html: str, content_
         return AccessClassification("empty", "Empty response body")
 
     ct = (content_type or "").lower()
-    if "html" not in ct and "xhtml" not in ct and "xml" not in ct and "text/plain" not in ct:
+    if (
+        "html" not in ct
+        and "xhtml" not in ct
+        and "xml" not in ct
+        and "text/plain" not in ct
+        and "text/markdown" not in ct
+        and "text/csv" not in ct
+        and "application/csv" not in ct
+    ):
         return AccessClassification("unsupported_media", f"Unsupported media type: {ct}")
 
     if _CHALLENGE_RE.search(html[:12000]) and len(html) < 40_000:
